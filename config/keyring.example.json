@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "keys": [
+    {
+      "guid": "<REPLACE_WITH_32_HEX_GUID_WITHOUT_DASHES>",
+      "key": "<REPLACE_WITH_64_HEX_AES_256_KEY>",
+      "label": "Copy this file to config/keyring.local.json (Git-ignored), then replace both intentionally invalid placeholders."
+    }
+  ]
+}

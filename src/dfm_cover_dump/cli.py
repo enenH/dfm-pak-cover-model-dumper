@@ -92,23 +92,41 @@ def _scan(args: argparse.Namespace) -> int:
 
 def _plan(args: argparse.Namespace) -> int:
     from .pipeline import build_plan
+    from .toolchain import bundled_toolchain, repository_root
+
+    bundled = bundled_toolchain()
+    keyring = args.keyring
+    if keyring is None:
+        local_keyring = repository_root() / "config" / "keyring.local.json"
+        if local_keyring.is_file():
+            keyring = local_keyring
 
     plan = build_plan(
         pak_root=args.pak_root,
         work_dir=args.work_dir,
         output_dir=args.output_dir,
-        repak=args.repak,
-        indexer=args.indexer,
-        extractor=args.extractor,
-        generator=args.generator,
+        repak=args.repak or bundled["repak"],
+        indexer=args.indexer or bundled["indexer"],
+        extractor=args.extractor or bundled["extractor"],
+        generator=args.generator or bundled["generator"],
+        keyring=keyring,
         maps=list(args.maps),
         forrest_input=args.forrest_input,
         secret_service_input=args.secret_service_input,
         jobs=args.jobs,
         audit=args.audit,
+        overwrite=args.overwrite,
     )
     _write_json(plan, args.json)
     return 0
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    from .toolchain import inspect_toolchain
+
+    report = inspect_toolchain()
+    _write_json(report, args.json)
+    return 0 if report.get("ok") is True else 1
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -177,8 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
         "plan",
         help="create a reviewable extraction plan",
         description=(
-            "Create a JSON plan from explicit input, workspace, output, and tool "
-            "locations. Encryption keys are intentionally not accepted or stored."
+            "Create a JSON plan using the repository-bundled toolchain by default. "
+            "The plan may contain a local keyring path, but never key values."
         ),
     )
     plan_parser.add_argument("--pak-root", required=True, type=Path, help="PAK input root")
@@ -196,27 +214,36 @@ def build_parser() -> argparse.ArgumentParser:
     )
     plan_parser.add_argument(
         "--repak",
-        default="repak",
+        default=None,
         metavar="COMMAND",
-        help="repak executable or command name (default: repak)",
+        help="repak executable; defaults to the repository-bundled build",
     )
     plan_parser.add_argument(
         "--indexer",
-        required=True,
+        default=None,
         metavar="SCRIPT",
-        help="PAK indexing Python script",
+        help="PAK indexing script; defaults to the bundled script",
     )
     plan_parser.add_argument(
         "--extractor",
-        required=True,
+        default=None,
         metavar="SCRIPT",
-        help="asset extraction Python script",
+        help="asset extraction script; defaults to the bundled script",
     )
     plan_parser.add_argument(
         "--generator",
-        required=True,
+        default=None,
         metavar="SCRIPT",
-        help="cover-model generator Python script",
+        help="cover-model generator; defaults to the bundled script",
+    )
+    plan_parser.add_argument(
+        "--keyring",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "current-build local keyring file; defaults to Git-ignored "
+            "config/keyring.local.json when that file exists"
+        ),
     )
     plan_parser.add_argument(
         "--map",
@@ -251,6 +278,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "pass --audit to the generator to validate source selection "
             "without writing DFCOL"
+        ),
+    )
+    plan_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help=(
+            "allow extraction and generation to atomically replace their "
+            "existing output trees"
         ),
     )
     plan_parser.add_argument(
@@ -315,6 +350,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="write the verification report to FILE; defaults to stdout (use - for stdout)",
     )
     verify_parser.set_defaults(handler=_verify)
+
+    doctor_parser = subparsers.add_parser(
+        "doctor",
+        help="check the repository-bundled toolchain",
+        description=(
+            "Check that the bundled patched repak build and all bundled Python "
+            "tools are present."
+        ),
+    )
+    doctor_parser.add_argument(
+        "--json",
+        type=Path,
+        metavar="FILE",
+        help="write the toolchain report to FILE; defaults to stdout (use - for stdout)",
+    )
+    doctor_parser.set_defaults(handler=_doctor)
 
     return parser
 

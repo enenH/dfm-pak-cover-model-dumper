@@ -9,6 +9,7 @@ Thumbs.db
 # Build, cache, and test output
 build/
 dist/
+target/
 out/
 output/
 outputs/
@@ -22,6 +23,13 @@ cache/
 __pycache__/
 *.py[cod]
 *.log
+*.exe
+*.dll
+*.so
+*.dylib
+*.pdb
+*.rlib
+*.rmeta
 pak-inventory*.json
 run-report*.json
 pak_contents*.tsv
@@ -31,6 +39,9 @@ map_unpack_manifest*.json
 .env
 .env.*
 !.env.example
+/config/*.local.json
+/config/keyring*.json
+!/config/keyring.example.json
 keys/
 secrets/
 credentials/
@@ -120,3 +131,10 @@ dfcol_mobile_manifest*.json
 core.*
 *.mem
 *.dump
+
+# Upstream repak's small synthetic test fixtures are source-test data, not
+# game archives or generated models. The pack fixtures are force-added once
+# from the verified upstream tracked-file list; tracked files remain tracked
+# despite the global archive rule below.
+!vendor/repak/repak/tests/crypto.json
+!vendor/repak/repak/tests/pack/root/zeros.bin

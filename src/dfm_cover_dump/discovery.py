@@ -119,13 +119,18 @@ def scan_paks(
         raise FileNotFoundError(f"PAK directory does not exist: {root}")
     if not root.is_dir():
         raise NotADirectoryError(f"PAK scan root is not a directory: {root}")
+    root = root.resolve()
 
     candidates = root.rglob("*") if recursive else root.iterdir()
-    pak_paths = [
-        path
-        for path in candidates
-        if path.is_file() and path.suffix.casefold() == ".pak"
-    ]
+    pak_paths: list[Path] = []
+    for path in candidates:
+        if not path.is_file() or path.suffix.casefold() != ".pak":
+            continue
+        try:
+            path.resolve().relative_to(root)
+        except ValueError as exc:
+            raise ValueError("PAK path escapes the explicit scan root") from exc
+        pak_paths.append(path)
 
     def relative_path(path: Path) -> str:
         return path.relative_to(root).as_posix()

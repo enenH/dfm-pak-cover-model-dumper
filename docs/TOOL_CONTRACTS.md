@@ -1,56 +1,125 @@
-# External tool contracts
+# Bundled tool contracts
 
-The pipeline invokes three Python adapters plus a version-matched `repak`
-executable. Paths are supplied explicitly when creating a plan.
+The checkout contains the complete source for the patched `repak`, PAK
+indexer, map extractor and DFCOL generator. A normal plan resolves all four
+tools relative to the repository; callers do not need to pass external paths.
 
-## Index adapter
+`bootstrap.ps1` builds `vendor/repak` into
+`vendor/repak/target/release/repak.exe`. The following Python scripts run
+directly from `tools`:
 
-```text
-python INDEXER --pak-root PAK_ROOT --output-dir WORK_DIR \
-  --repak REPAK --jobs N
-```
+- `build_pak_index.py`;
+- `extract_map_assets.py`;
+- `generate_mobile_dfcols.py`.
 
-Expected outputs in `WORK_DIR` are an inventory manifest and an asset-path index
-that the extract adapter can consume. Key material, if required, is owned by the
-adapter and its local configuration. It must not be printed, returned in the
-plan, or copied into this repository.
+The top-level CLI records and verifies hashes for tool paths that resolve to
+readable files. An unresolved tool is explicitly marked, cannot be checked for
+drift, and is not rejected by plan creation or dry-run; if it remains
+unavailable, the real run fails when launching its stage. The optional
+`--repak`, `--indexer`, `--extractor` and `--generator` overrides are
+development interfaces, not runtime source dependencies.
 
-An adapter that forwards a key through a child process command line can expose
-it to process-list inspection even when this project's report redacts it. A
-production adapter should use a protected handle, inherited pipe, or an equally
-bounded local mechanism supported by its parser. Treat legacy `repak -a KEY`
-adapters as a local compatibility boundary, not as secret-safe transport.
+Each generated stage records the absolute working directory in which the plan
+was created. Relative runtime and development-override paths are therefore
+anchored to plan creation instead of silently changing when `run` is invoked
+from another directory.
 
-## Extract adapter
+## Key transport contract
 
-```text
-python EXTRACTOR --pak-root PAK_ROOT --work-dir WORK_DIR \
-  --output WORK_DIR/MapsCooked --repak REPAK
-```
+The optional keyring path identifies `config/keyring.local.json` or another
+explicit local file. A keyring **path** may appear in adapter argv and a local
+plan; an AES key **value** may not.
 
-The output is a UE mobile cooked package tree. An adapter should extract map
-packages and all collision dependencies required by the generator, preserve
-package sidecars, and handle Windows long paths.
-
-Some `repak` builds load an Oodle companion library and may download it when it
-is absent. For an offline/reproducible run, provision the authorized companion
-ahead of time, verify its provenance and hash, and block runtime network access.
-The plan fingerprints configured executable/script paths that resolve to
-readable files; unresolved command names remain visibly marked in the plan.
-Companion-library verification remains part of the selected adapter's contract.
-
-## DFCOL generator
+For each encrypted PAK, the adapters select a key by encryption GUID and invoke
+patched repak as follows:
 
 ```text
-python GENERATOR --input WORK_DIR/MapsCooked --output OUTPUT_DIR \
-  [--map MAP ...] [--forrest-input PATH] [--secret-service-input PATH]
+repak --aes-key-stdin list PAK
+repak --aes-key-stdin unpack ... PAK
 ```
 
-With `--audit`, the generator validates source selection without writing model
-files. A normal build writes DFCOL files atomically and emits
-`dfcol_mobile_manifest.json` with hashes, CRCs, section counts, and source
-provenance.
+Exactly one 64-hex-character value is written to the child process's standard
+input. It is never placed in argv, the plan, manifests, stdout/stderr or logs.
+The legacy `repak -a KEY` form is forbidden by this pipeline. Missing and
+invalid keys fail closed without echoing the supplied value.
 
-The current known map identifiers are `AZ-5`, `Brakkesh`, `Dam_Iris`,
-`SecretService`, `SpaceCenter`, `Tide`, and `Forrest`. Availability depends on
-the supplied cooked inputs, not on this list alone.
+## Bundled PAK indexer
+
+The pipeline invokes the script equivalent of:
+
+```text
+python tools/build_pak_index.py \
+  --pak-root PAK_ROOT --output-dir WORK_DIR \
+  --repak BUNDLED_REPAK [--keyring LOCAL_KEYRING] --jobs N
+```
+
+It parses only PAKs below the explicit root and writes deterministic, key-free
+outputs:
+
+- `pak_manifest.json`: one metadata record per PAK;
+- `pak_contents.tsv`: relative PAK path, chunk, GUID and asset path rows.
+
+Unsupported or ambiguous formats and repak listing failures remain visible and
+cause a nonzero result. The output never serializes a key value.
+
+## Bundled map extractor
+
+The pipeline invokes the script equivalent of:
+
+```text
+python tools/extract_map_assets.py \
+  --pak-root PAK_ROOT --work-dir WORK_DIR \
+  --output WORK_DIR/MapsCooked --repak BUNDLED_REPAK \
+  [--keyring LOCAL_KEYRING] [--overwrite]
+```
+
+The extractor reads the key-free index, selects map-bearing PAKs, resolves each
+relative path below `PAK_ROOT`, and preflights the required files and GUID/key
+matches before unpacking. It restricts extraction to the configured map prefix
+and preserves cooked package sidecars and collision dependencies.
+
+Extraction occurs in a staging directory. A successful run atomically
+publishes `MapsCooked` and writes the key-free
+`map_unpack_manifest.json`. A failed run publishes no partial tree. A non-empty
+destination is rejected unless `--overwrite` was explicitly planned.
+
+Some Oodle-compressed entries require a companion binary. The bundled loader
+uses a pinned location and expected hash, checks an existing file before use,
+checks newly fetched bytes before writing, and fails closed on mismatch.
+
+## Bundled DFCOL generator
+
+The pipeline invokes the script equivalent of:
+
+```text
+python tools/generate_mobile_dfcols.py \
+  --input WORK_DIR/MapsCooked --output OUTPUT_DIR \
+  [--map MAP ...] \
+  [--forrest-input FORREST_MAPS_COOKED] \
+  [--secret-service-input SECRET_SERVICE_MAPS_COOKED] \
+  [--audit] [--overwrite]
+```
+
+The normal input is the extractor's mobile cooked tree. `--forrest-input`
+selects both the Forrest map source and a bounded shared collision-body
+fallback for non-SecretService map profiles. `--secret-service-input` selects
+the authoritative SecretService source only. Separate mobile `MapsCooked`
+roots may be required when those dependencies are absent from the selected base
+PAKs. These options select additional runtime data; they do not select external
+generator code.
+
+`--audit` parses and validates source selection without writing DFCOL. A normal
+build writes all DFCOL files and `dfcol_mobile_manifest.json` into a complete
+staging tree, then publishes the tree through backup/replace. The generator
+rejects a non-empty destination by default. A plan created with `--overwrite`
+passes that authorization to both extractor and generator; a failed replacement
+rolls back rather than intentionally leaving a file-by-file mixture. The
+aggregate manifest records hashes, CRCs, section counts and source provenance.
+
+Known map identifiers are `AZ-5`, `Brakkesh`, `Dam_Iris`, `SecretService`,
+`SpaceCenter`, `Tide` and `Forrest`. Availability depends on the supplied
+cooked inputs, not on the identifier list alone.
+
+DFCOL is a static collision representation for cover/occlusion queries, not a
+visual map. The independent verifier checks format and integrity; the real
+consumer still needs a BVH/linecast self-test.

@@ -1,8 +1,9 @@
 """Build and execute the three-stage DFM cover-model pipeline.
 
-The plan deliberately contains only tool locations and ordinary pipeline
-arguments.  PAK decryption keys are discovered by the indexing/extraction
-tools from their protected working data and must never be added to a plan.
+The plan contains tool locations, ordinary pipeline arguments, and optionally
+the path of a protected local keyring.  PAK decryption key *values* are loaded
+only inside the indexing/extraction processes and must never be added to a
+plan or command line.
 """
 
 from __future__ import annotations
@@ -104,6 +105,18 @@ def _resolved_tool_path(requested: str) -> Path | None:
     return candidate.resolve() if candidate.is_file() else None
 
 
+def _contains_path(container: Path, candidate: Path) -> bool:
+    try:
+        candidate.relative_to(container)
+    except ValueError:
+        return False
+    return True
+
+
+def _paths_overlap(first: Path, second: Path) -> bool:
+    return _contains_path(first, second) or _contains_path(second, first)
+
+
 def _fingerprint_file(path: Path) -> dict[str, Any]:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -147,11 +160,13 @@ def build_plan(
     indexer: os.PathLike[str] | str,
     extractor: os.PathLike[str] | str,
     generator: os.PathLike[str] | str,
+    keyring: os.PathLike[str] | str | None = None,
     maps: Iterable[object] | object | None = None,
     forrest_input: os.PathLike[str] | str | None = None,
     secret_service_input: os.PathLike[str] | str | None = None,
     jobs: int = 8,
     audit: bool = False,
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     """Create a JSON-serialisable index/extract/build execution plan."""
 
@@ -166,6 +181,48 @@ def build_plan(
     extractor_text = _path_text(extractor, name="extractor")
     generator_text = _path_text(generator, name="generator")
     extracted_dir = str(Path(work_dir_text) / "MapsCooked")
+
+    protected_roots = {
+        "pak_root": Path(pak_root_text).resolve(),
+        "work_dir": Path(work_dir_text).resolve(),
+        "output_dir": Path(output_dir_text).resolve(),
+    }
+    protected_items = list(protected_roots.items())
+    for index, (first_name, first_path) in enumerate(protected_items):
+        for second_name, second_path in protected_items[index + 1 :]:
+            if _paths_overlap(first_path, second_path):
+                raise ValueError(
+                    f"{first_name} and {second_name} must not overlap"
+                )
+
+    output_path = protected_roots["output_dir"]
+    extracted_path = (protected_roots["work_dir"] / "MapsCooked").resolve()
+    for optional_name, optional_value in (
+        ("keyring", keyring),
+        ("forrest_input", forrest_input),
+        ("secret_service_input", secret_service_input),
+    ):
+        if optional_value is None:
+            continue
+        optional_path = Path(
+            _path_text(optional_value, name=optional_name)
+        ).resolve()
+        if _paths_overlap(output_path, optional_path):
+            raise ValueError(f"output_dir must not overlap {optional_name}")
+        if optional_name == "keyring" and _paths_overlap(
+            extracted_path, optional_path
+        ):
+            raise ValueError("extracted output must not overlap keyring")
+
+    for tool_name, tool_text in (
+        ("repak", repak_text),
+        ("indexer", indexer_text),
+        ("extractor", extractor_text),
+        ("generator", generator_text),
+    ):
+        resolved_tool = _resolved_tool_path(tool_text)
+        if resolved_tool is not None and _contains_path(output_path, resolved_tool):
+            raise ValueError(f"output_dir must not contain the {tool_name} tool")
 
     index_argv = [
         sys.executable,
@@ -200,21 +257,39 @@ def build_plan(
         output_dir_text,
     ]
 
-    if forrest_input is not None:
-        build_argv.extend(
-            ["--forrest-input", _path_text(forrest_input, name="forrest_input")]
-        )
-    if secret_service_input is not None:
-        build_argv.extend(
-            [
-                "--secret-service-input",
-                _path_text(secret_service_input, name="secret_service_input"),
-            ]
-        )
+    if keyring is not None:
+        keyring_text = _path_text(keyring, name="keyring")
+        index_argv.extend(["--keyring", keyring_text])
+        extract_argv.extend(["--keyring", keyring_text])
+    if overwrite:
+        extract_argv.append("--overwrite")
+        build_argv.append("--overwrite")
+
+    # Keep all three generator inputs explicit in the reviewed plan. They use
+    # this plan's extracted tree unless the caller deliberately supplies a
+    # separate authoritative cooked root.
+    build_argv.extend(
+        [
+            "--forrest-input",
+            (
+                _path_text(forrest_input, name="forrest_input")
+                if forrest_input is not None
+                else extracted_dir
+            ),
+            "--secret-service-input",
+            (
+                _path_text(secret_service_input, name="secret_service_input")
+                if secret_service_input is not None
+                else extracted_dir
+            ),
+        ]
+    )
     for map_name in _normalise_maps(maps):
         build_argv.extend(["--map", map_name])
     if audit:
         build_argv.append("--audit")
+
+    plan_cwd = str(Path.cwd().resolve())
 
     return {
         "schema_version": PLAN_SCHEMA_VERSION,
@@ -225,9 +300,9 @@ def build_plan(
             "generator": _tool_record(generator_text),
         },
         "stages": [
-            {"name": "index", "argv": index_argv},
-            {"name": "extract", "argv": extract_argv},
-            {"name": "build", "argv": build_argv},
+            {"name": "index", "argv": index_argv, "cwd": plan_cwd},
+            {"name": "extract", "argv": extract_argv, "cwd": plan_cwd},
+            {"name": "build", "argv": build_argv, "cwd": plan_cwd},
         ],
     }
 
@@ -383,6 +458,8 @@ def run_plan(
             "name": stage["name"],
             "argv": _redact_argv(stage["argv"]),
         }
+        if "cwd" in stage:
+            stage_report["cwd"] = stage["cwd"]
         if dry_run:
             stage_report["status"] = "dry-run"
             report["stages"].append(stage_report)

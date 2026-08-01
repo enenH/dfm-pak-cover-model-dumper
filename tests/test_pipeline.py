@@ -27,11 +27,13 @@ class BuildPlanTests(unittest.TestCase):
             Path("tools/index.py"),
             Path("tools/extract.py"),
             Path("tools/generate.py"),
+            keyring=Path("config/keyring.local.json"),
             maps=["Forrest", "SecretService"],
             forrest_input=Path("sources/forrest/MapsCooked"),
             secret_service_input=Path("sources/secret/MapsCooked"),
             jobs=3,
             audit=True,
+            overwrite=True,
         )
 
         json.dumps(plan)
@@ -39,6 +41,10 @@ class BuildPlanTests(unittest.TestCase):
         self.assertEqual(
             [stage["name"] for stage in plan["stages"]],
             ["index", "extract", "build"],
+        )
+        self.assertEqual(
+            {stage["cwd"] for stage in plan["stages"]},
+            {str(Path.cwd().resolve())},
         )
 
         index, extract, build = [stage["argv"] for stage in plan["stages"]]
@@ -54,11 +60,19 @@ class BuildPlanTests(unittest.TestCase):
                 str(Path("bin/repak")),
                 "--jobs",
                 "3",
+                "--keyring",
+                str(Path("config/keyring.local.json")),
             ],
         )
         self.assertEqual(extract[0:2], [sys.executable, str(Path("tools/extract.py"))])
         self.assertEqual(extract[extract.index("--output") + 1], str(Path("work/MapsCooked")))
         self.assertNotIn("--jobs", extract)
+        self.assertIn("--overwrite", extract)
+        self.assertIn("--overwrite", build)
+        self.assertEqual(
+            extract[extract.index("--keyring") + 1],
+            str(Path("config/keyring.local.json")),
+        )
         self.assertEqual(build[0:2], [sys.executable, str(Path("tools/generate.py"))])
         self.assertEqual(build[build.index("--input") + 1], str(Path("work/MapsCooked")))
         self.assertEqual(build[build.index("--output") + 1], "out")
@@ -76,15 +90,55 @@ class BuildPlanTests(unittest.TestCase):
         plan = build_plan("pak", "work", "out", "repak", "i.py", "e.py", "g.py")
         build = plan["stages"][2]["argv"]
         self.assertNotIn("--map", build)
-        self.assertNotIn("--forrest-input", build)
-        self.assertNotIn("--secret-service-input", build)
+        extracted = str(Path("work") / "MapsCooked")
+        self.assertEqual(build[build.index("--forrest-input") + 1], extracted)
+        self.assertEqual(
+            build[build.index("--secret-service-input") + 1], extracted
+        )
         self.assertNotIn("--audit", build)
+        self.assertNotIn("--overwrite", plan["stages"][1]["argv"])
+        self.assertNotIn("--overwrite", plan["stages"][2]["argv"])
+        self.assertNotIn("--keyring", plan["stages"][0]["argv"])
+        self.assertNotIn("--keyring", plan["stages"][1]["argv"])
 
     def test_rejects_invalid_jobs(self) -> None:
         with self.assertRaises(ValueError):
             build_plan("p", "w", "o", "r", "i", "e", "g", jobs=0)
         with self.assertRaises(ValueError):
             build_plan("p", "w", "o", "r", "i", "e", "g", jobs=True)
+
+    def test_rejects_overlapping_runtime_roots(self) -> None:
+        common = dict(
+            repak="missing-repak",
+            indexer="missing-indexer.py",
+            extractor="missing-extractor.py",
+            generator="missing-generator.py",
+        )
+        cases = (
+            {"pak_root": "data", "work_dir": "data/work", "output_dir": "out"},
+            {"pak_root": "paks", "work_dir": "work", "output_dir": "work/out"},
+            {"pak_root": "paks", "work_dir": "work", "output_dir": "paks"},
+        )
+        for roots in cases:
+            with self.subTest(roots=roots), self.assertRaises(ValueError):
+                build_plan(**roots, **common)
+
+    def test_rejects_output_that_contains_keyring_or_generator_input(self) -> None:
+        common = dict(
+            pak_root="paks",
+            work_dir="work",
+            output_dir="out",
+            repak="missing-repak",
+            indexer="missing-indexer.py",
+            extractor="missing-extractor.py",
+            generator="missing-generator.py",
+        )
+        with self.assertRaises(ValueError):
+            build_plan(**common, keyring=Path("out/config/keyring.json"))
+        with self.assertRaises(ValueError):
+            build_plan(**common, keyring=Path("work/MapsCooked/keyring.json"))
+        with self.assertRaises(ValueError):
+            build_plan(**common, forrest_input=Path("out/source/MapsCooked"))
 
     def test_fingerprints_resolved_tools_and_marks_missing_tools(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_dir:
