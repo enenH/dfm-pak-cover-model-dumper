@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+*.pak binary
+*.dfcol binary
+*.uasset binary
+*.uexp binary
+*.ubulk binary
+*.umap binary

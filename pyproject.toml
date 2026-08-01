@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dfm-pak-cover-model-dumper"
+version = "0.1.0"
+description = "Plan and run deterministic cover-model extraction from Delta Force PAK files."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+dfm-cover-dump = "dfm_cover_dump.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
