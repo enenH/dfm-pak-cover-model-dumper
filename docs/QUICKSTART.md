@@ -69,6 +69,11 @@ $OutputDir = ".\.local\cover-output"
 时，重新生成带 `--overwrite` 的计划。该选项同时授权两阶段通过整树
 staging/backup 发布替换结果。
 
+选用 `--map SpaceCenter` 会同时导出 `SpaceCenter.dfcol`（WithoutEvent）和
+`SpaceCenter_WithEvent.dfcol`。无需分别创建两个计划，也不要把两态几何合并。
+生成目录中只有一份 `dfcol_mobile_manifest.json`，包含所有选中地图、状态文件、
+校验值和来源记录；Forrest 不再另写 companion manifest。
+
 生成完成后做结构和完整性检查：
 
 ```powershell

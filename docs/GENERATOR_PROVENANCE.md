@@ -7,11 +7,13 @@ generator. It was copied in full on 2026-08-01 from
 The copied bytes matched that source before the first repository-local edit.
 The intermediate file after only the portability edit had SHA-256
 `EC3E82C81EA055405B68686F17D1F5C427D1C466493E3008E630B8FC50BA88A8`.
-The current repository-hardened bundled file has SHA-256
+The previous repository-hardened bundled file had SHA-256
 `7CE7D8AECE85504B78AF4343678045480867A4B73F2315C0BB27B96AB92C24E9`.
+The current file, including the 2026-12-19 SpaceCenter state and manifest update,
+has SHA-256 `34224ACAB9EB34DF9C30F7B2E43DF6DA0E7FD4CDAD4C8C671EEEA53F0C2611C8`.
 
-Repository-local changes are intentionally limited to CLI portability and
-output-publication safety:
+Repository-local changes include CLI portability, output-publication safety,
+and the SpaceCenter state export described below:
 
 - Machine-specific input and output defaults were replaced with paths relative
   to the caller's working directory: general, Forrest, and SecretService input
@@ -30,12 +32,22 @@ output-publication safety:
   forbidden from equalling or containing this source checkout or the active
   Python executable, so an overly broad `--output` cannot replace the toolchain
   used to run the generator.
+- SpaceCenter's common and WithoutEvent closures were updated to the audited
+  CN Mobile `1.201.37119.49` content, and a separate WithEvent closure was added.
+  Selecting SpaceCenter now generates `SpaceCenter.dfcol` and
+  `SpaceCenter_WithEvent.dfcol`; audit mode validates both. Shared-source drift
+  between their builds rejects publication, and each state keeps independent
+  geometry, counts and source provenance.
+- All map and state metadata is written to `dfcol_mobile_manifest.json`.
+  Forrest's existing state metadata is included there instead of being repeated
+  in a separate `Forrest.dfcol.manifest.json`. The verifier retains backward
+  compatibility with old companion manifests.
 
 The existing `--input`, `--forrest-input`, `--secret-service-input`, and
 `--output` options remain available when a game revision needs separate cooked
-roots. No parser, PhysX decoder, source-selection policy, expected count,
-serializer, verifier, audit behavior, or map identifier was changed. The
-hardening is implemented with the Python standard library.
+roots. The UE package parser, PhysX decoder, DFCOL serializer, wire format and
+map identifiers are unchanged. Other maps retain their existing source
+profiles. These changes use the Python standard library.
 
 ## Version binding
 

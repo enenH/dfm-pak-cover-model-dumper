@@ -116,6 +116,23 @@ passes that authorization to both extractor and generator; a failed replacement
 rolls back rather than intentionally leaving a file-by-file mixture. The
 aggregate manifest records hashes, CRCs, section counts and source provenance.
 
+`SpaceCenter` always generates exactly two collision files:
+`SpaceCenter.dfcol` for WithoutEvent and `SpaceCenter_WithEvent.dfcol` for
+WithEvent. This applies both to `--map SpaceCenter` and to a default multi-map
+build. Each file contains the common scene plus only its selected state layer.
+`--audit` checks both closures; a missing or mismatched state rejects the build
+before publication. The SpaceCenter profile is bound to the audited CN Mobile
+`1.201.37119.49` content; other map profiles retain their existing bindings.
+
+New builds write one manifest, `dfcol_mobile_manifest.json`, for the complete
+output set. Each multi-state map declares its files in `maps[map].states`;
+SpaceCenter uses the two filenames above and `default_state: "WithoutEvent"`.
+Its top-level source read set is the union of both states, while each state
+retains its own source provenance. The default file's counts/hash remain on the
+map entry for existing consumers. Forrest states and their provenance are also
+consolidated here; new builds no longer emit `Forrest.dfcol.manifest.json`.
+The verifier still accepts that historical companion when checking old output.
+
 Known map identifiers are `AZ-5`, `Brakkesh`, `Dam_Iris`, `SecretService`,
 `SpaceCenter`, `Tide` and `Forrest`. Availability depends on the supplied
 cooked inputs, not on the identifier list alone.

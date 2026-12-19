@@ -104,6 +104,19 @@ $OutputDir = "..\dfm-runtime\output"
 `SpaceCenter`、`Tide` 和 `Forrest`。名称存在不等于当前 PAK 输入具备生成所需的
 全部碰撞依赖。
 
+选择 `--map SpaceCenter`（或默认导出包含该地图）时，会同时生成
+`SpaceCenter.dfcol`（WithoutEvent）和 `SpaceCenter_WithEvent.dfcol`。两份文件
+分别使用各自的事件状态层，不合并互斥的箱体位置，也不额外生成
+`SpaceCenter_WithoutEvent.dfcol`。`--audit` 同时检查两种状态；任一状态缺少
+资源或数量不匹配，整次生成失败，不会发布只有一份地图的结果。
+
+所有地图及其状态统一记录在 **`dfcol_mobile_manifest.json`**。SpaceCenter 的
+两个文件列在 `maps.SpaceCenter.states`，默认文件仍为 `SpaceCenter.dfcol`。
+Forrest 的四种状态也保存在同一份 manifest，不再另写
+`Forrest.dfcol.manifest.json`；`verify` 保留对旧输出目录的兼容读取。
+本次 SpaceCenter 数量配置已核对至 CN Mobile `1.201.37119.49`，其他地图的
+版本绑定保持原样。
+
 更完整的操作见 [快速开始](docs/QUICKSTART.md)，边界与实现约束见
 [架构](docs/ARCHITECTURE.md)、[bundled 工具契约](docs/TOOL_CONTRACTS.md)、
 [碰撞模型语义](docs/COVER_MODEL.md)、[数据边界](docs/DATA_BOUNDARY.md) 和

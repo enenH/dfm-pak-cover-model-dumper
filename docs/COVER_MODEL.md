@@ -15,6 +15,14 @@ Dynamic doors, vehicles, deployables, and other moving actors do not belong in a
 single static map file. Keep them in a separately refreshed overlay and query
 the union of the immutable static scene and that overlay.
 
+SpaceCenter has two alternative static scenes: `SpaceCenter.dfcol` is the
+WithoutEvent baseline, and `SpaceCenter_WithEvent.dfcol` is the WithEvent
+baseline. Select the file matching the current scene state; combining these
+files would preserve boxes and structures at mutually exclusive positions.
+The single `dfcol_mobile_manifest.json` describes both under
+`maps.SpaceCenter.states`. The default filename is retained for compatibility,
+not as evidence that WithoutEvent is correct for every match.
+
 ## Query result
 
 A cover API should distinguish three outcomes:

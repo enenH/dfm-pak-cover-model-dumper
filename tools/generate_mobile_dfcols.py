@@ -3347,14 +3347,14 @@ MAP_SPECS: Final[tuple[MapSpec, ...]] = (
                 "SpaceCenter_Ma1/Runtime",
                 groups(
                     BasePhysicsProxy=(3, 5),
-                    Batch_HQ_Decorations=(101, 4_225),
-                    Batch_HQ_Decorations_HQ=(51, 200),
-                    Batch_HQ_Decorations_SQ=(64, 442),
-                    BigPhysicsProxy=(46, 5_177),
-                    MidPhysicsProxy=(77, 3_469),
-                    NearPhysicsProxy=(80, 8_010),
-                    SmallPhysicsProxy=(67, 4_541),
-                    Tree=(86, 433),
+                    Batch_HQ_Decorations=(101, 4_216),
+                    Batch_HQ_Decorations_HQ=(44, 193),
+                    Batch_HQ_Decorations_SQ=(64, 449),
+                    BigPhysicsProxy=(46, 5_550),
+                    MidPhysicsProxy=(78, 4_106),
+                    NearPhysicsProxy=(81, 7_669),
+                    SmallPhysicsProxy=(65, 3_563),
+                    Tree=(86, 432),
                     Bushes=(135, 426),
                     LandscapePhysics=(64, 64),
                 ),
@@ -3364,14 +3364,14 @@ MAP_SPECS: Final[tuple[MapSpec, ...]] = (
                 groups(
                     Batch_HQ_Decorations=(4, 14),
                     Batch_HQ_Decorations_HQ=(1, 0),
-                    BigPhysicsProxy=(3, 35),
-                    MidPhysicsProxy=(6, 48),
-                    NearPhysicsProxy=(6, 48),
+                    BigPhysicsProxy=(3, 50),
+                    MidPhysicsProxy=(5, 33),
+                    NearPhysicsProxy=(5, 33),
                 ),
             ),
         ),
-        27_137,
-        19_451,
+        26_803,
+        19_458,
         state_policy="base + SpaceCenter_WithoutEvent_Ma1",
     ),
     MapSpec(
@@ -3397,6 +3397,46 @@ MAP_SPECS: Final[tuple[MapSpec, ...]] = (
         22_079,
     ),
 )
+
+
+# SpaceCenter closures audited against CN Mobile 1.201.37119.49. Keep event
+# layers separate: combining them leaves mutually exclusive cargo positions.
+SPACECENTER_WITH_EVENT_RUNTIME: Final[RuntimeSpec] = RuntimeSpec(
+    "SpaceCenter_DynamicRequest/SpaceCenter_WithEvent_Ma1/Runtime",
+    groups(
+        Batch_HQ_Decorations=(2, 1),
+        BigPhysicsProxy=(3, 99),
+        MidPhysicsProxy=(5, 38),
+        NearPhysicsProxy=(5, 40),
+        SmallPhysicsProxy=(1, 2),
+    ),
+)
+SPACECENTER_WITH_EVENT_UNIQUE_INSTANCES: Final[int] = 19_503
+
+
+def spacecenter_with_event_spec(default: MapSpec) -> MapSpec:
+    without_event = (
+        "SpaceCenter_DynamicRequest/SpaceCenter_WithoutEvent_Ma1/Runtime"
+    )
+    common = tuple(
+        runtime for runtime in default.runtimes
+        if runtime.relative_path != without_event
+    )
+    if default.name != "SpaceCenter" or len(common) != len(default.runtimes) - 1:
+        raise GenerationError("SpaceCenter profile must contain one WithoutEvent layer")
+    runtimes = (*common, SPACECENTER_WITH_EVENT_RUNTIME)
+    return dataclasses.replace(
+        default,
+        name="SpaceCenter_WithEvent",
+        runtimes=runtimes,
+        expected_raw_instances=sum(
+            expected.instances
+            for runtime in runtimes
+            for expected in runtime.groups.values()
+        ),
+        expected_unique_instances=SPACECENTER_WITH_EVENT_UNIQUE_INSTANCES,
+        state_policy="base + SpaceCenter_WithEvent_Ma1",
+    )
 
 
 def instance_key(instance: SerialBodyInstance) -> tuple[object, ...]:
@@ -4025,10 +4065,57 @@ class MobileMapCook:
 def source_file_manifest(
     policy: SourcePolicy,
 ) -> list[dict[str, object]]:
+    return source_file_records(policy.read_log)
+
+
+def source_file_records(
+    read_log: dict[str, tuple[int, str]],
+) -> list[dict[str, object]]:
     return [
         {"path": path, "bytes": size, "sha256": digest}
-        for path, (size, digest) in sorted(policy.read_log.items())
+        for path, (size, digest) in sorted(read_log.items())
     ]
+
+
+def merge_source_logs(
+    *policies: SourcePolicy | None,
+) -> dict[str, tuple[int, str]]:
+    merged: dict[str, tuple[int, str]] = {}
+    for policy in policies:
+        if policy is None:
+            continue
+        for path, record in policy.read_log.items():
+            if merged.setdefault(path, record) != record:
+                raise GenerationError(f"source changed between map states: {path}")
+    return merged
+
+
+def compile_mobile_map(cook: MobileMapCook) -> tuple[bytes, dict[str, object]]:
+    name = cook.spec.name
+    print(f"compile_begin map={name}", file=sys.stderr, flush=True)
+    scene = cook.compile()
+    data, stats = serialize_dfcol(scene)
+    repeated, repeated_stats = serialize_dfcol(scene)
+    if data != repeated or stats != repeated_stats:
+        raise GenerationError(f"{name}: nondeterministic serialization")
+    entry = {
+        **cook.audit(),
+        "file": f"{name}.dfcol",
+        "sha256": sha256_hex(data),
+        **dataclasses.asdict(stats),
+        "source_files": source_file_manifest(cook.policy),
+        "fallback_forrest_source_files": (
+            source_file_manifest(cook.fallback_policy)
+            if cook.fallback_policy is not None else []
+        ),
+    }
+    print(
+        f"compile_end map={name} actors={stats.actors} "
+        f"bytes={stats.file_bytes} sha256={entry['sha256']}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return data, entry
 
 
 def build_output_set(
@@ -4043,7 +4130,6 @@ def build_output_set(
     for spec in MAP_SPECS:
         if spec.name not in selected_names:
             continue
-        print(f"compile_begin map={spec.name}", file=sys.stderr, flush=True)
         source_root = (
             secret_service_root
             if spec.name == "SecretService"
@@ -4051,33 +4137,33 @@ def build_output_set(
         )
         fallback_root = None if spec.name == "SecretService" else forrest_root
         cook = MobileMapCook(source_root, spec, fallback_root)
-        scene = cook.compile()
-        data, stats = serialize_dfcol(scene)
-        repeated, repeated_stats = serialize_dfcol(scene)
-        if data != repeated or stats != repeated_stats:
-            raise GenerationError(
-                f"{spec.name}: nondeterministic serialization"
-            )
+        data, entry = compile_mobile_map(cook)
         name = f"{spec.name}.dfcol"
         files[name] = data
-        maps[spec.name] = {
-            **cook.audit(),
-            "file": name,
-            "sha256": sha256_hex(data),
-            **dataclasses.asdict(stats),
-            "source_files": source_file_manifest(cook.policy),
-            "fallback_forrest_source_files": (
-                source_file_manifest(cook.fallback_policy)
-                if cook.fallback_policy is not None
-                else []
-            ),
-        }
-        print(
-            f"compile_end map={spec.name} actors={stats.actors} "
-            f"bytes={stats.file_bytes} sha256={sha256_hex(data)}",
-            file=sys.stderr,
-            flush=True,
-        )
+        maps[spec.name] = entry
+        if spec.name == "SpaceCenter":
+            event_spec = spacecenter_with_event_spec(spec)
+            event_cook = MobileMapCook(source_root, event_spec, fallback_root)
+            event_data, event_entry = compile_mobile_map(event_cook)
+            event_name = f"{event_spec.name}.dfcol"
+            files[event_name] = event_data
+            sources = merge_source_logs(cook.policy, event_cook.policy)
+            fallback_sources = merge_source_logs(
+                cook.fallback_policy, event_cook.fallback_policy
+            )
+            maps[spec.name] = {
+                **entry,
+                "default_state": "WithoutEvent",
+                "states": {name: entry, event_name: event_entry},
+                "source_files": source_file_records(sources),
+                "source_files_read": len(sources),
+                "source_readset_sha256": source_readset_sha256(sources),
+                "fallback_forrest_source_files": source_file_records(fallback_sources),
+                "fallback_forrest_source_files_read": len(fallback_sources),
+                "fallback_forrest_collections": len(
+                    cook._fallback_collection_keys | event_cook._fallback_collection_keys
+                ),
+            }
 
     if "Forrest" in selected_names:
         print("compile_begin map=Forrest", file=sys.stderr, flush=True)
@@ -4100,27 +4186,11 @@ def build_output_set(
             }
         default_name = state_file_name(*DEFAULT_STATE)
         files["Forrest.dfcol"] = files[default_name]
-        forrest_manifest = {
-            "format": "DFCOL Forrest generation manifest v2",
-            "source_kind": "CN Mobile UE4 cooked packages only",
-            "input": str(policy.root),
-            "source_readset_sha256": source_readset_sha256(
-                policy.read_log
-            ),
-            "source_files": source_file_manifest(policy),
-            "default_state": "_".join(DEFAULT_STATE),
-            "default_file_sha256": sha256_hex(files["Forrest.dfcol"]),
-            "states": state_manifest,
-            "forbidden_inputs_used": [],
-            "optional_pak_used": False,
-        }
-        files["Forrest.dfcol.manifest.json"] = canonical_json(
-            forrest_manifest
-        )
         default_stats = state_manifest[default_name]
         maps["Forrest"] = {
             "map": "Forrest",
             "state_policy": "WithoutAirCrash + WithoutFire",
+            "default_state": "_".join(DEFAULT_STATE),
             "file": "Forrest.dfcol",
             **default_stats,
             "states": state_manifest,
@@ -4129,6 +4199,7 @@ def build_output_set(
                 policy.read_log
             ),
             "source_files": source_file_manifest(policy),
+            "optional_pak_used": False,
         }
         print(
             f"compile_end map=Forrest actors={default_stats['actors']} "
@@ -4490,7 +4561,7 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
         action="append",
         dest="maps",
         choices=[spec.name for spec in MAP_SPECS] + ["Forrest"],
-        help="generate only the selected map; repeat as needed",
+        help="generate the selected map and its state variants; repeat as needed",
     )
     parser.add_argument(
         "--audit",
@@ -4517,9 +4588,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if spec.name == "SecretService"
                     else arguments.input
                 )
-                report[spec.name] = MobileMapCook(
+                default_report = MobileMapCook(
                     source_root, spec
                 ).audit()
+                report[spec.name] = default_report
+                if spec.name == "SpaceCenter":
+                    event_spec = spacecenter_with_event_spec(spec)
+                    report[spec.name] = {
+                        **default_report,
+                        "default_state": "WithoutEvent",
+                        "states": {
+                            f"{spec.name}.dfcol": default_report,
+                            f"{event_spec.name}.dfcol": MobileMapCook(
+                                source_root, event_spec
+                            ).audit(),
+                        },
+                    }
         if "Forrest" in selected:
             policy = SourcePolicy(arguments.forrest_input)
             report["Forrest"] = ForrestCook(policy).audit(

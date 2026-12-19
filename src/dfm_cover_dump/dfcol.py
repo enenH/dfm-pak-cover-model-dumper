@@ -814,9 +814,10 @@ def verify_output_dir(path: str | os.PathLike[str]) -> dict[str, Any]:
 
     The aggregate ``dfcol_mobile_manifest.json`` is preferred.  The historical
     fallback names ``dfcol_manifest.json`` and ``manifest.json`` are accepted
-    only when the preferred file is absent.  Forrest state files can be
-    declared either by the aggregate entry's ``states`` object or by the
-    colocated ``Forrest.dfcol.manifest.json`` companion.
+    only when the preferred file is absent. Map state files are declared by
+    each aggregate entry's ``states`` object. The historical colocated
+    ``Forrest.dfcol.manifest.json`` companion remains readable for old exports;
+    new exports consolidate its metadata into the aggregate manifest.
     """
 
     try:
