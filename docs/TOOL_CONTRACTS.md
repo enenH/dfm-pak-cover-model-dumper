@@ -137,6 +137,12 @@ Known map identifiers are `AZ-5`, `Brakkesh`, `Dam_Iris`, `SecretService`,
 `SpaceCenter`, `Tide` and `Forrest`. Availability depends on the supplied
 cooked inputs, not on the identifier list alone.
 
+`SecretService` names the firing-range collision file. It is generated from the
+`Maps/ShootingArea` V2 range (`ShootingArea/Runtime` proxies and
+`PhysXShared_ShootingArea`, with `Maps/ShootingArea/ShootingArea.umap` as the
+target marker), not from the SafeHouse lobby. `--secret-service-input` must
+therefore point at a `MapsCooked` root that contains that range.
+
 DFCOL is a static collision representation for cover/occlusion queries, not a
 visual map. The independent verifier checks format and integrity; the real
 consumer still needs a BVH/linecast self-test.

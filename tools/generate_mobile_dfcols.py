@@ -3311,32 +3311,31 @@ MAP_SPECS: Final[tuple[MapSpec, ...]] = (
         state_policy="base + underground + Dam_Iris_WithoutEvent",
     ),
     MapSpec(
+        # The SecretService slot carries the firing range. Clients load it for
+        # the range scene; the SafeHouse lobby itself needs no cover model.
         "SecretService",
-        "/Game/Maps/BuildMaps/PhysXShared_SafeHouse",
+        "/Game/Maps/BuildMaps/PhysXShared_ShootingArea",
         (
             RuntimeSpec(
-                "SafeHouse/Runtime",
+                "ShootingArea/Runtime",
                 groups(
-                    Batch_HQ_Decorations=(4, 79),
-                    Batch_HQ_Decorations_HQ=(4, 35),
-                    Batch_HQ_Decorations_SQ=(4, 39),
-                    BigPhysicsProxy=(4, 473),
-                    MidPhysicsProxy=(4, 187),
-                    NearPhysicsProxy=(4, 447),
-                    SmallPhysicsProxy=(4, 260),
+                    Batch_HQ_Decorations=(2, 76),
+                    Batch_HQ_Decorations_HQ=(1, 1),
+                    Batch_HQ_Decorations_SQ=(1, 6),
+                    BigPhysicsProxy=(3, 164),
+                    MidPhysicsProxy=(2, 94),
+                    NearPhysicsProxy=(2, 137),
+                    SmallPhysicsProxy=(1, 43),
                 ),
             ),
         ),
-        1_520,
-        1_112,
+        521,
+        385,
         state_policy=(
-            "SafeHouse base collision selected for SafeHouse_Range; "
+            "Maps/ShootingArea V2 firing range runtime proxies; "
             "FarPhysicsProxy is the duplicate BigPhysicsProxy LOD"
         ),
-        target_marker=(
-            "DeltaForce/Content/Maps/SafeHouse/Request/SafeHouse/"
-            "SafeHouse/SafeHouse_Range.umap"
-        ),
+        target_marker="DeltaForce/Content/Maps/ShootingArea/ShootingArea.umap",
         expected_target_marker_instances=0,
     ),
     MapSpec(
@@ -4220,8 +4219,8 @@ def build_output_set(
         "excluded_legacy_files": {},
         "replaced_legacy_files": {
             "SecretService.dfcol": (
-                "regenerated from CN Mobile SafeHouse_Range marker, "
-                "SafeHouse runtime proxies, and PhysXShared_SafeHouse"
+                "regenerated as the firing range from the Maps/ShootingArea "
+                "marker, ShootingArea runtime proxies, and PhysXShared_ShootingArea"
             )
         },
         "forbidden_inputs_used": [],
